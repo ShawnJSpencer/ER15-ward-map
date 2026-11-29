@@ -93,6 +93,7 @@ aside h3{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(
     <button data-mode="draw" title="Draw a new lot by clicking its corners">Draw lot</button>
     <button data-mode="street" title="Click on the map to add a street name">Add street name</button>
   </div>
+  <button class="btn" id="listsBtn" title="People without a home on the map yet, and the island list (L)">Lists</button>
   <button class="btn" id="heatBtn" title="Color homes by when each family moved in (H)">Heat map</button>
   <button class="btn" id="undo" title="Undo (Ctrl+Z)">↶ Undo</button>
   <button class="btn" id="redo" title="Redo (Ctrl+Y)">↷ Redo</button>
@@ -148,7 +149,7 @@ const COMBO = {"s":1.098253,"tx":1711.769,"ty":-337.847,"seam":[[1890,-2000],[18
 const VIEWS = 3;
 
 // ---------- state ----------
-let selPi = 0, data, cur = 0, mode = 'select', sel = null, selStreet = null, matches = new Set();
+let listsOpen=false, placing=null, selPi = 0, data, cur = 0, mode = 'select', sel = null, selStreet = null, matches = new Set();
 let undoStack = [], redoStack = [];
 let view = {x:0,y:0,w:2550,h:3300};
 let drawPts = [];
@@ -345,6 +346,7 @@ function pageBody(pg,interactive,big=false){
     o.push(`<g fill="none" stroke="#3a6f99" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${w.waves.map(v=>`<polyline points="${v.map(q=>q.join(',')).join(' ')}"/>`).join('')}</g>`);
     o.push(`<path d="${polyPath(w.poly)}" fill="none" stroke="#000" stroke-width="${LINE_W}" stroke-linejoin="round"/>`);}
   o.push(pg.artStroke?`<path d="${pg.art}" fill="none" stroke="#000" stroke-width="${LINE_W}" stroke-linejoin="round" stroke-linecap="round"/>`:`<path d="${pg.art}" fill="#000" fill-rule="evenodd"/>`);
+  o.push(islandSVG(pg,interactive&&!isBig()));
   const drawn=lots.filter(l=>l.drawn);
   if(drawn.length)o.push(`<g fill="none" stroke="#000" stroke-width="${LINE_W}" stroke-linejoin="round" stroke-linecap="round">${drawn.map(l=>`<path d="${polyPath(l.poly)}"/>`).join('')}</g>`);
   o.push(`<g style="font-family:${FONT.replace(/"/g,"'")}">`);
@@ -496,14 +498,14 @@ function signShapes(){ // relative to the point where the post meets the ground
            {p:[['M',2,1],['C',7,-8,13,-15,21,-21],['C',14,-13,10,-6,8,1],['Z']],fill:SIGN.g2,stroke:SIGN.g3,w:1.5},
            {p:[['M',-1,1],['C',-2,-7,-1,-14,2,-20],['C',3,-13,4,-6,4,1],['Z']],fill:SIGN.g3,stroke:SIGN.g3,w:1}]};}
 const pathD=p=>p.map(c=>c[0]+c.slice(1).map(v=>+v.toFixed(2)).join(' ')).join('');
-function shapeSVG(s){return `<path d="${pathD(s.p)}" fill="${s.fill||'none'}" stroke="${s.stroke}" stroke-width="${s.w}" stroke-linejoin="round"${s.dash?` stroke-dasharray="${s.dash.join(' ')}"`:''}/>`;}
+function shapeSVG(s){return `<path d="${pathD(s.p)}" fill="${s.fill||'none'}" stroke="${s.stroke}" stroke-width="${s.w}" stroke-linejoin="round" stroke-linecap="round"${s.dash?` stroke-dasharray="${s.dash.join(' ')}"`:''}/>`;}
 function signSVG(L,interactive){if(!L.sale)return '';const S=signShapes(),{x,y}=L.sale;
   return `<g transform="translate(${x} ${y}) scale(${signK(L)})" ${interactive?`class="drag" data-drag="sale" data-lot="${L.id}"`:''}>`+S.back.map(shapeSVG).join('')+
     `<g transform="rotate(${SIGN_TILT} 0 -95)">`+S.board.map(shapeSVG).join('')+
     S.text.map(t=>runSVG({t:t.t,x:0,y:t.y,size:t.size,b:true,i:false,anchor:'middle',color:'#fff'})).join('')+'</g>'+S.grass.map(shapeSVG).join('')+'</g>';}
 const rgbOf=h=>{if(h.length===4)h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];return [1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);};
 function shapePDF(s,c){const ops=s.p.map(q=>q[0]==='M'?`${f2(q[1])} ${f2(q[2])} m`:q[0]==='L'?`${f2(q[1])} ${f2(q[2])} l`:q[0]==='C'?`${q.slice(1).map(f2).join(' ')} c`:'h').join(' ');
-  if(s.fill)c.push(`${rgbOf(s.fill).map(f2).join(' ')} rg`);c.push(`${rgbOf(s.stroke).map(f2).join(' ')} RG ${s.w} w 1 j ${s.dash?`[${s.dash.join(' ')}] 0 d`:'[] 0 d'} ${ops} ${s.fill?'B':'S'} [] 0 d`);}
+  if(s.fill)c.push(`${rgbOf(s.fill).map(f2).join(' ')} rg`);c.push(`${rgbOf(s.stroke).map(f2).join(' ')} RG ${s.w} w 1 j 1 J ${s.dash?`[${s.dash.join(' ')}] 0 d`:'[] 0 d'} ${ops} ${s.fill?'B':'S'} [] 0 d`);}
 function signPDF(L,c){if(!L.sale)return;const S=signShapes(),{x,y}=L.sale;const t=SIGN_TILT*Math.PI/180,co=Math.cos(t),si=Math.sin(t);
   c.push(`q ${signK(L)} 0 0 ${signK(L)} ${f2(x)} ${f2(y)} cm`);S.back.forEach(s=>shapePDF(s,c));
   c.push(`q 1 0 0 1 0 -95 cm ${f2(co)} ${f2(si)} ${f2(-si)} ${f2(co)} 0 0 cm 1 0 0 1 0 95 cm`);S.board.forEach(s=>shapePDF(s,c));
@@ -526,9 +528,98 @@ function defaultSalePos(L,size){ // the spot (and size) where the whole sign fit
   const v=visualCenter(L);return {x:Math.round(v.x),y:Math.round(v.y+40),size,ov:1e9};}
 const salePos=(L,size)=>{const p=defaultSalePos(L,size);delete p.ov;return p;};
 
+
+// ---------- island: people who attend but live outside our boundaries (page 1, top left) ----------
+const ISLE={sand:'#f2e2b6',shore:'#b8925a',grass:'#d6e9b4',shallow:'#e4f1fb',ring:'#7fa8c9',pencil:'#4a4a4a',faint:'#9a9a9a'};
+function isleText(isl){ // lines inside the island
+  const lines=[{runs:[{t:isl.title||'Outside our boundaries',b:true,size:27}]}];
+  for(const p of isl.people||[]){const r=[];if(p.first)r.push({t:p.first,b:false,size:24});if(p.last)r.push({t:(p.first?' ':'')+p.last,b:true,size:24});if(r.length)lines.push({runs:r});}
+  if(lines.length===1)lines.push({runs:[{t:'(no names yet)',b:false,size:22,i:true,color:'#555'}]});
+  lines.forEach(l=>l.w=l.runs.reduce((t,r)=>t+textW(r.t,r.size,r.b),0));
+  return lines;}
+function isleGeom(isl){
+  const lines=isleText(isl),tw=Math.max(...lines.map(l=>l.w)),th=lines.length*31,palmW=165;
+  const rx=(palmW+tw)/2+48,ry=Math.max(th+30,235)/2+42;return {lines,tw,th,palmW,rx,ry};}
+function blob(cx,cy,rx,ry,grow,n=96){const pts=[];for(let i=0;i<n;i++){const t=i/n*2*Math.PI;
+  const w=1+0.055*Math.sin(3*t+0.7)+0.035*Math.sin(5*t+2.1)+0.02*Math.sin(9*t+0.3);pts.push([cx+(rx*w+grow)*Math.cos(t),cy+(ry*w+grow)*Math.sin(t)]);}
+  return [['M',...pts[0]],...pts.slice(1).map(p=>['L',...p]),['Z']];}
+function bez(p0,p1,p2,p3,t){const u=1-t;return [u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]];}
+function palmShapes(x,y){ // pencil sketch of a palm tree; (x,y) = where the trunk meets the sand
+  const P=(a,b)=>[x+a,y+b],sh=[],pen=(p,w=2.4)=>{sh.push({p,fill:null,stroke:ISLE.pencil,w});},ghost=p=>sh.push({p,fill:null,stroke:ISLE.faint,w:1.1});
+  const L0=P(-9,0),L1=P(-7,-55),L2=P(3,-115),L3=P(22,-168),R0=P(9,0),R1=P(11,-55),R2=P(19,-110),R3=P(34,-165);
+  pen([['M',...L0],['C',...L1,...L2,...L3]]);pen([['M',...R0],['C',...R1,...R2,...R3]]);
+  ghost([['M',L0[0]+1.5,L0[1]],['C',L1[0]+1.5,L1[1]+1,L2[0]+1.2,L2[1],L3[0]+1,L3[1]+1]]);
+  for(let t=0.08;t<0.95;t+=0.085){const a=bez(L0,L1,L2,L3,t),b=bez(R0,R1,R2,R3,t);pen([['M',...a],['C',a[0]+(b[0]-a[0])*0.3,a[1]+5,a[0]+(b[0]-a[0])*0.7,b[1]+5,...b]],1.6);}
+  const top=P(28,-166);
+  const tips=[[-75,-150],[-52,-205],[18,-232],[92,-206],[112,-148],[62,-122]];
+  for(const [tx,ty] of tips){const tip=P(tx,ty),mid=[(top[0]+tip[0])/2,(top[1]+tip[1])/2-38];
+    const c1=[top[0]+(mid[0]-top[0])*1.1,top[1]+(mid[1]-top[1])*1.1],c2=[tip[0]+(mid[0]-tip[0])*0.6,tip[1]+(mid[1]-tip[1])*0.6];
+    pen([['M',...top],['C',...c1,...c2,...tip]],2.2);ghost([['M',top[0]+1,top[1]+1],['C',c1[0]+1,c1[1]+2,c2[0]+1,c2[1]+2,tip[0],tip[1]+1.5]]);
+    for(let t=0.18;t<0.97;t+=0.09){const a=bez(top,c1,c2,tip,t),b=bez(top,c1,c2,tip,Math.min(1,t+0.02));const dx=b[0]-a[0],dy=b[1]-a[1],dl=Math.hypot(dx,dy)||1;
+      const len=19*(1-t*0.55),nx=-dy/dl,ny=dx/dl,sgn=ny<0?-1:1;
+      pen([['M',...a],['L',a[0]+nx*len*sgn*0.6+dx/dl*len*0.55,a[1]+Math.abs(ny*len)+6]],1.4);}}
+  for(const [cx,cy] of [[22,-158],[33,-156],[27,-149]]){const c=P(cx,cy),r=6.5,k=0.5523*r;pen([['M',c[0]+r,c[1]],['C',c[0]+r,c[1]+k,c[0]+k,c[1]+r,c[0],c[1]+r],['C',c[0]-k,c[1]+r,c[0]-r,c[1]+k,c[0]-r,c[1]],['C',c[0]-r,c[1]-k,c[0]-k,c[1]-r,c[0],c[1]-r],['C',c[0]+k,c[1]-r,c[0]+r,c[1]-k,c[0]+r,c[1]],['Z']],1.8);}
+  for(const [a,b,c2] of [[-26,0,-34],[-16,-2,-20],[16,-1,22],[26,1,36]])pen([['M',...P(a,b)],['C',...P(a-2,b-8),...P(c2,b-10),...P(c2+3,b-14)]],1.4);
+  pen([['M',...P(-46,3)],['C',...P(-20,-2),...P(20,-2),...P(50,3)]],1.6);
+  return sh;}
+function islandParts(isl){
+  const g=isleGeom(isl),{x,y}=isl,sh=[];
+  sh.push({p:blob(x,y,g.rx,g.ry,66),fill:ISLE.shallow,stroke:ISLE.ring,w:1.6,dash:[10,8]});
+  sh.push({p:blob(x,y,g.rx,g.ry,44),fill:null,stroke:ISLE.ring,w:2});
+  sh.push({p:blob(x,y,g.rx,g.ry,22),fill:null,stroke:ISLE.ring,w:2.6});
+  sh.push({p:blob(x,y,g.rx,g.ry,0),fill:ISLE.sand,stroke:ISLE.shore,w:3.5});
+  sh.push({p:blob(x+6,y+4,g.rx-38,g.ry-34,0),fill:ISLE.grass,stroke:'#b9d394',w:1.5});
+  const left=x-(g.palmW+g.tw)/2,palm=palmShapes(left+62,y+g.ry*0.5);
+  const texts=[];let ty=y-g.th/2+24;const tx=left+g.palmW;
+  for(const l of g.lines){let cx=tx;for(const r of l.runs){texts.push({t:r.t,x:cx,y:ty,size:r.size,b:r.b,i:!!r.i,anchor:'start',color:r.color});cx+=textW(r.t,r.size,r.b);}ty+=31;}
+  return {sh,palm,texts,box:{x0:x-g.rx-66,y0:y-g.ry-66,x1:x+g.rx+66,y1:y+g.ry+66}};}
+function islandSVG(pg,interactive){const isl=pg.island;if(!isl||!isl.show)return '';const P=islandParts(isl);
+  return `<g ${interactive?'class="drag" data-drag="island"':''} style="font-family:${FONT.replace(/"/g,"'")}">`+P.sh.map(shapeSVG).join('')+P.palm.map(shapeSVG).join('')+P.texts.map(t=>runSVG(t)).join('')+'</g>';}
+function islandPDF(pg,c){const isl=pg.island;if(!isl||!isl.show)return;const P=islandParts(isl);P.sh.forEach(s=>shapePDF(s,c));P.palm.forEach(s=>shapePDF(s,c));P.texts.forEach(t=>c.push(pdfText(t)));}
+
+
+// ---------- lists: waiting for a home, and the island ----------
+function renderLists(el){
+  data.waiting=data.waiting||[];const isl=data.pages[0].island;const W=data.waiting;
+  const row=(p,k,kind)=>`<div class="fam" style="padding:8px 10px">
+      <div class="row"><input type="text" data-l="${kind}" data-k="${k}" data-f="first" value="${esc(p.first||'')}" placeholder="First names" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px">
+      <input type="text" data-l="${kind}" data-k="${k}" data-f="last" value="${esc(p.last||'')}" placeholder="Last name" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px;font-weight:600"></div>
+      ${kind==='w'?`<div class="row" style="margin-top:6px"><input type="text" data-l="w" data-k="${k}" data-f="note" value="${esc(p.note||'')}" placeholder="Note (e.g. moving into a new build on 80 W)" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px"></div>
+      <div class="muted" style="font-size:12px;margin-top:4px">Announced ${esc(showAdded(p.announced)||'—')}</div>`:''}
+      <div class="tools">${kind==='w'?`<button class="btn small primary" data-act="place" data-k="${k}">Place in a home…</button><button class="btn small" data-act="toIsle" data-k="${k}" title="They live outside our boundaries">→ Island</button>`:`<button class="btn small" data-act="toWait" data-k="${k}" title="Move to the waiting list">→ No home yet</button>`}
+        <button class="btn small danger" data-act="del" data-l="${kind}" data-k="${k}">Remove</button></div></div>`;
+  el.innerHTML=`<h2>Lists</h2>
+    <h3>Moving in — no home yet (${W.length})</h3>
+    <p class="muted">People announced in the ward whose house you don’t know yet. These aren’t printed on the map. When you learn where they live, click <b>Place in a home…</b> and then click the house.</p>
+    ${W.map((p,k)=>row(p,k,'w')).join('')}
+    <button class="btn" id="addWait">+ Add a family</button>
+    <h3 style="margin-top:22px">Island — attend here, live outside our boundaries (${isl?(isl.people||[]).length:0})</h3>
+    ${isl?`<label class="chk" style="margin-bottom:8px"><input type="checkbox" id="isleShow" ${isl.show?'checked':''}> Show the island on Page 1</label>
+    <div class="field"><label>Title on the island</label><input type="text" id="isleTitle" value="${esc(isl.title||'')}"></div>
+    ${(isl.people||[]).map((p,k)=>row(p,k,'i')).join('')}
+    <button class="btn" id="addIsle">+ Add to the island</button>
+    <p class="muted" style="margin-top:8px">The island grows to fit the names. Drag it on Page 1 to move it.</p>`:'<p class="muted">The island will appear after the map data loads.</p>'}`;
+  const arr=k=>k==='w'?data.waiting:isl.people;
+  el.querySelectorAll('input[data-l]').forEach(inp=>inp.onchange=()=>{const p=arr(inp.dataset.l)[+inp.dataset.k];change(()=>{p[inp.dataset.f]=inp.value.trim();},{panel:false,touchDate:false});});
+  el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{const k=+b.dataset.k,a=b.dataset.act;
+    if(a==='place'){placing=k;setMode('place');return;}
+    change(()=>{if(a==='del')arr(b.dataset.l).splice(k,1);
+      else if(a==='toIsle'){const p=data.waiting.splice(k,1)[0];isl.people.push({first:p.first,last:p.last});}
+      else if(a==='toWait'){const p=isl.people.splice(k,1)[0];data.waiting.push({first:p.first,last:p.last,announced:todayISO()});}},{touchDate:false});});
+  const focusNew=sel=>setTimeout(()=>{const x=[...document.querySelectorAll(sel)];if(x.length)x[x.length-1].focus();},30);
+  $('#addWait').onclick=()=>{change(()=>{data.waiting.push({first:'',last:'',announced:todayISO(),note:''});},{touchDate:false});focusNew('input[data-l=w][data-f=first]');};
+  if(isl){$('#addIsle').onclick=()=>{change(()=>{isl.people.push({first:'',last:''});},{touchDate:false});focusNew('input[data-l=i][data-f=first]');};
+    $('#isleShow').onchange=e=>change(()=>{isl.show=e.target.checked;},{touchDate:false});
+    $('#isleTitle').onchange=e=>change(()=>{isl.title=e.target.value.trim();},{touchDate:false,panel:false});}
+}
+function placeInto(L){const p=data.waiting[placing];placing=null;if(!p){setMode('select');return;}
+  change(()=>{L.households.push({first:p.first||'',last:p.last||'',basement:L.households.some(h=>h.first||h.last),added:p.announced||todayISO()});
+    if(L.status!=='ward')L.status='ward';data.waiting.splice(data.waiting.indexOf(p),1);sel=L.id;listsOpen=false;});
+  setMode('select');toast(`${(p.first+' '+p.last).trim()} placed. Uncheck “Basement” if they’re the main family.`);}
+
 // ---------- main render ----------
 function render({panel=true}={}){
-  const svg=$('#map');heatCache=heatRange();
+  const svg=$('#map');$('#listsBtn').classList.toggle('primary',listsOpen&&!sel);$('#listsBtn').textContent='Lists'+((data.waiting||[]).length?` (${data.waiting.length})`:'');heatCache=heatRange();
   svg.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`);
   let extra='';
   if(mode==='draw'&&drawPts.length){extra=`<polyline points="${drawPts.map(p=>p.join(',')).join(' ')}" fill="rgba(31,111,235,.1)" stroke="#1f6feb" stroke-width="5" stroke-dasharray="14 8"/>`+drawPts.map((p,i)=>`<circle cx="${p[0]}" cy="${p[1]}" r="${i===0?12:7}" fill="${i===0?'#fff':'#1f6feb'}" stroke="#1f6feb" stroke-width="4"/>`).join('');}
@@ -596,13 +687,14 @@ async function useHandle(h,{fresh=false}={}){
   }
   await idb('put',h);fileState='linked';fileUI();
 }
-const DATA_PATCHES = [{"id":"carson-way-sections","page":0,"lots":[{"id":"cw-nw","poly":[[3,1203],[112,1108],[603,663],[687,598],[771,547],[1647,96],[1746,43],[1811,20],[1812,3],[3,3]],"households":[],"status":"none","section":true},{"id":"cw-ne","poly":[[1822,3],[1828,122],[1859,214],[1864,217],[2229,137],[2239,133],[2546,62],[2546,3]],"households":[],"status":"none","section":true},{"id":"cw-west","poly":[[210,1714],[187,1718],[154,1732],[3,1732],[3,3209],[242,3207],[256,3197],[261,3185],[257,2948],[246,2860],[235,1980],[234,1731],[225,1720]],"households":[],"status":"none","section":true},{"id":"cw-inner","poly":[[1319,602],[1297,604],[881,820],[813,869],[404,1236],[371,1276],[349,1330],[345,1371],[346,1576],[352,1591],[363,1599],[542,1596],[544,1594],[544,1584],[517,1393],[626,1330],[779,1193],[868,1086],[1004,992],[1112,934],[1116,930],[1103,856],[1103,850],[1106,847],[1147,834],[1360,756],[1360,709],[1354,676],[1331,615]],"households":[],"status":"none","section":true}]},{"id":"carson-way-strip","page":0,"remove":["cw-nw"],"carry":{"from":"cw-nw","to":"cw-strip"},"lots":[{"id":"cw-strip","poly":[[1635,117],[1630,114],[777,554],[685,610],[613,666],[108,1124],[3,1216],[3,1612],[148,1612],[174,1602],[203,1602],[220,1596],[227,1590],[232,1583],[229,1354],[238,1298],[258,1245],[287,1194],[489,1006],[769,755],[842,708],[1635,302],[1638,299]],"households":[],"status":"none","section":true}]}];
+const DATA_PATCHES = [{"id":"carson-way-sections","page":0,"lots":[{"id":"cw-nw","poly":[[3,1203],[112,1108],[603,663],[687,598],[771,547],[1647,96],[1746,43],[1811,20],[1812,3],[3,3]],"households":[],"status":"none","section":true},{"id":"cw-ne","poly":[[1822,3],[1828,122],[1859,214],[1864,217],[2229,137],[2239,133],[2546,62],[2546,3]],"households":[],"status":"none","section":true},{"id":"cw-west","poly":[[210,1714],[187,1718],[154,1732],[3,1732],[3,3209],[242,3207],[256,3197],[261,3185],[257,2948],[246,2860],[235,1980],[234,1731],[225,1720]],"households":[],"status":"none","section":true},{"id":"cw-inner","poly":[[1319,602],[1297,604],[881,820],[813,869],[404,1236],[371,1276],[349,1330],[345,1371],[346,1576],[352,1591],[363,1599],[542,1596],[544,1594],[544,1584],[517,1393],[626,1330],[779,1193],[868,1086],[1004,992],[1112,934],[1116,930],[1103,856],[1103,850],[1106,847],[1147,834],[1360,756],[1360,709],[1354,676],[1331,615]],"households":[],"status":"none","section":true}]},{"id":"carson-way-strip","page":0,"remove":["cw-nw"],"carry":{"from":"cw-nw","to":"cw-strip"},"lots":[{"id":"cw-strip","poly":[[1635,117],[1630,114],[777,554],[685,610],[613,666],[108,1124],[3,1216],[3,1612],[148,1612],[174,1602],[203,1602],[220,1596],[227,1590],[232,1583],[229,1354],[238,1298],[258,1245],[287,1194],[489,1006],[769,755],[842,708],[1635,302],[1638,299]],"households":[],"status":"none","section":true}]},{"id":"island-v1","page":0,"lots":[],"set":{"island":{"x":400,"y":575,"title":"Outside our boundaries","people":[],"show":true}}}];
 function applyPatches(d){let changed=false;d.patches=d.patches||[];
   for(const P of DATA_PATCHES){if(d.patches.includes(P.id))continue;const pg=d.pages[P.page];if(!pg)continue;
     const from=P.carry&&pg.lots.find(l=>l.id===P.carry.from);
     for(const L of P.lots){if(!pg.lots.some(l=>l.id===L.id)){const n=JSON.parse(JSON.stringify(L));
       if(from&&P.carry.to===n.id){n.status=from.status;n.households=from.households||[];if(from.label)n.label=from.label;}pg.lots.unshift(n);}}
     if(P.remove)pg.lots=pg.lots.filter(l=>!P.remove.includes(l.id));
+    if(P.set)for(const k in P.set)if(pg[k]===undefined)pg[k]=JSON.parse(JSON.stringify(P.set[k]));
     d.patches.push(P.id);changed=true;}
   return changed;}
 function localHasNames(){return data.pages.some(p=>p.lots.some(l=>l.households.length));}
@@ -654,6 +746,7 @@ function renderPanel(){
     $('#stDel').onclick=()=>change(()=>{pg.streets.splice(selStreet,1);selStreet=null;},{touchDate:false});
     return;}
   const L=sel&&lotById(sel);
+  if(!L&&listsOpen){renderLists(el);return;}
   if(!L&&heat){
     const rows=[];data.pages.forEach((p,pi)=>p.lots.forEach(l=>l.households.forEach((h,k)=>{if((h.first||h.last)&&l.status==='ward')rows.push({pi,l,h,k});})));
     rows.sort((a,b)=>{const x=ageDays(a.h),y=ageDays(b.h);if(x===null&&y===null)return (a.h.last||'').localeCompare(b.h.last||'');if(x===null)return -1;if(y===null)return 1;return x-y;});
@@ -693,7 +786,7 @@ function renderPanel(){
       <button class="btn small" id="updToday">Set to today</button>
       <p class="muted">The date changes to today automatically whenever you edit something on this page.</p>
       <h3>How to</h3>
-      <p class="muted">• Your names are saved in your data file on this computer (Backup ▸ to switch files).<br>• <b>Click a home</b> to add, edit or remove families.<br>• <b>Drag</b> names, house numbers or street names to move them.<br>• <b>Draw lot</b> adds a new home: click each corner, then click the first corner (or press <span class="kbd">Enter</span>) to finish.<br>• Press <span class="kbd">1</span>, <span class="kbd">2</span> or <span class="kbd">3</span> (big map) to switch views, or <span class="kbd">&#96;</span> (the key left of 1) to flip between them.<br>• <b>Export PDF</b> makes the 2-page PDF or the one-page big map.<br>• <b>Heat map</b> (or <span class="kbd">H</span>) colors homes by move-in date.<br>• <span class="kbd">Tab</span> moves to the next box when typing names.<br>• Use <b>Backup ▸ Save backup file</b> now and then to keep a copy.</p>
+      <p class="muted">• Your names are saved in your data file on this computer (Backup ▸ to switch files).<br>• <b>Click a home</b> to add, edit or remove families.<br>• <b>Drag</b> names, house numbers or street names to move them.<br>• <b>Draw lot</b> adds a new home: click each corner, then click the first corner (or press <span class="kbd">Enter</span>) to finish.<br>• Press <span class="kbd">1</span>, <span class="kbd">2</span> or <span class="kbd">3</span> (big map) to switch views, or <span class="kbd">&#96;</span> (the key left of 1) to flip between them.<br>• <b>Export PDF</b> makes the 2-page PDF or the one-page big map.<br>• <b>Lists</b> (or <span class="kbd">L</span>) holds families with no home yet and the island list.<br>• <b>Heat map</b> (or <span class="kbd">H</span>) colors homes by move-in date.<br>• <span class="kbd">Tab</span> moves to the next box when typing names.<br>• Use <b>Backup ▸ Save backup file</b> now and then to keep a copy.</p>
       <h3>This page</h3><p class="muted">${pg.lots.filter(l=>l.status==='ward').length} homes in our ward · ${fams} families</p>`;
     $('#upd').onchange=e=>change(()=>{pg.updated=e.target.value||todayISO();},{touchDate:false});
     $('#updToday').onclick=()=>change(()=>{pg.updated=todayISO();},{touchDate:false});
@@ -776,10 +869,10 @@ function finishDraw(){
   change(()=>{const id='u'+Date.now().toString(36);page().lots.push({id,poly,households:[],status:'ward',drawn:true});sel=id;});
   setMode('select');toast('New lot added — type its house number on the right.');setTimeout(()=>{const n=$('#numText');if(n)n.focus();},50);
 }
-function setMode(m){if(isBig()&&m!=='select'){toast('Switch to Page 1 or Page 2 to draw lots or add street names.');m='select';}mode=m;drawPts=[];document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
+function setMode(m){if(isBig()&&m!=='select'&&m!=='place'){toast('Switch to Page 1 or Page 2 to draw lots or add street names.');m='select';}mode=m;drawPts=[];document.querySelectorAll('#modes button').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));
   $('#stage').classList.toggle('drawing',m!=='select');
   const h=$('#hint');h.style.display=m==='select'?'none':'block';
-  h.textContent=m==='draw'?'Click each corner of the new lot. Click the first corner or press Enter to finish. Esc cancels. Corners snap to nearby lot corners.':'Click where the street name should go.';
+  h.textContent=m==='place'?'Click the house they moved into. Esc cancels.':m==='draw'?'Click each corner of the new lot. Click the first corner or press Enter to finish. Esc cancels. Corners snap to nearby lot corners.':'Click where the street name should go.';
   render();}
 
 let drag=null;
@@ -787,6 +880,7 @@ function onDown(ev){
   if(ev.button===1||ev.button===2||(ev.button===0&&ev.shiftKey)){startPan(ev);return;}
   if(ev.button!==0)return;
   const p=svgPt(ev);
+  if(mode==='place'){const t=ev.target.closest('[data-lot]');if(t){const id=t.dataset.lot;const pi=pageOfLot(id);const L=data.pages[pi].lots.find(l=>l.id===id);if(isBig())selPi=pi;placeInto(L);return;}startPan(ev);return;}
   if(isBig()){const t=ev.target.closest('[data-lot]');if(t){sel=t.dataset.lot;selPi=Math.max(0,pageOfLot(sel));selStreet=null;render();return;}startPan(ev);return;}
   if(mode==='draw'){const s=snapPoint(p);if(s.close){finishDraw();return;}drawPts.push([s.x,s.y]);render();return;}
   if(mode==='street'){const t=prompt('Street name:','');setMode('select');if(t&&t.trim())change(()=>{page().streets.push({text:t.trim(),x:Math.round(p.x),y:Math.round(p.y),rot:0});selStreet=page().streets.length-1;sel=null;},{touchDate:false});return;}
@@ -811,12 +905,13 @@ function onMove(ev){
 function onUp(ev){
   if(!drag)return;const d=drag;drag=null;const p=svgPt(ev);const dx=p.x-d.start.x,dy=p.y-d.start.y;
   const pg=page();
-  if(!d.moved){ if(d.kind==='street'){selStreet=d.k;sel=null;} else {sel=d.lot;selStreet=null;} render();return;}
+  if(!d.moved){ if(d.kind==='island'){listsOpen=true;sel=null;selStreet=null;} else if(d.kind==='street'){selStreet=d.k;sel=null;} else {sel=d.lot;selStreet=null;} render();return;}
   const r=v=>+v.toFixed(1);
   if(d.kind==='street')change(()=>{const s=pg.streets[d.k];s.x=r(s.x+dx);s.y=r(s.y+dy);selStreet=d.k;sel=null;},{touchDate:false});
   else{const L=lotById(d.lot);sel=d.lot;selStreet=null;
     if(d.kind==='num')change(()=>{L.number.x=r(L.number.x+dx);L.number.y=r(L.number.y+dy);},{touchDate:false});
     else if(d.kind==='label')change(()=>{const a=L.label||visualCenter(L);L.label={x:r(a.x+dx),y:r(a.y+dy)};},{touchDate:false});
+    else if(d.kind==='island')change(()=>{const i=page().island;i.x=r(i.x+dx);i.y=r(i.y+dy);},{touchDate:false});
     else if(d.kind==='sale')change(()=>{L.sale={...L.sale,x:r(L.sale.x+dx),y:r(L.sale.y+dy)};},{touchDate:false});
     else if(d.kind==='fam')change(()=>{const h=L.households[d.k];h.pos={x:r(h.pos.x+dx),y:r(h.pos.y+dy)};},{touchDate:false});
   }
@@ -832,10 +927,12 @@ function doSearch(q){
     L.households.forEach(h=>{const s=`${h.first} ${h.last}`.toLowerCase();if(s.includes(q))res.push({pi,L,label:`${h.first} ${h.last}`.trim(),num});});
     if(num&&num===q)res.push({pi,L,label:'House #'+num,num});
   }));
-  for(const r of res)if(r.pi===cur||isBig())matches.add(r.L);
-  box.innerHTML=res.length?res.slice(0,60).map((r,i)=>`<div data-i="${i}">${esc(r.label)} <small>· Page ${r.pi+1}${r.num?' · #'+esc(r.num):''}</small></div>`).join(''):'<div class="muted">No matches</div>';
+  (data.waiting||[]).forEach(p=>{const s=`${p.first} ${p.last}`;if(s.toLowerCase().includes(q))res.push({list:'no home yet',label:s.trim()});});
+  ((data.pages[0].island||{}).people||[]).forEach(p=>{const s=`${p.first} ${p.last}`;if(s.toLowerCase().includes(q))res.push({list:'island',label:s.trim()});});
+  for(const r of res)if(r.L&&(r.pi===cur||isBig()))matches.add(r.L);
+  box.innerHTML=res.length?res.slice(0,60).map((r,i)=>`<div data-i="${i}">${esc(r.label)} <small>· ${r.list?esc(r.list):'Page '+(r.pi+1)}${r.num?' · #'+esc(r.num):''}</small></div>`).join(''):'<div class="muted">No matches</div>';
   box.style.display='block';
-  box.querySelectorAll('[data-i]').forEach(d=>d.onclick=()=>{const r=res[+d.dataset.i];if(isBig())selPi=r.pi;else cur=r.pi;sel=r.L.id;selStreet=null;box.style.display='none';
+  box.querySelectorAll('[data-i]').forEach(d=>d.onclick=()=>{const r=res[+d.dataset.i];if(r.list){box.style.display='none';listsOpen=true;sel=null;render();return;}if(isBig())selPi=r.pi;else cur=r.pi;sel=r.L.id;selStreet=null;box.style.display='none';
     matches=new Set([r.L]);const b=bbox(r.L.poly);let cx=(b.x0+b.x1)/2,cy=(b.y0+b.y1)/2;if(isBig()&&r.pi===1){cx=cx*COMBO.s+COMBO.tx;cy=cy*COMBO.s+COMBO.ty;}const k=Math.min(1,900/view.w);view.w*=k;view.h*=k;view.x=cx-view.w/2;view.y=cy-view.h/2;render();});
   render();
 }
@@ -919,6 +1016,7 @@ async function buildPdf(opts={}){
       c.push('0.227 0.435 0.6 RG 4 w 1 j 1 J');for(const v of w.waves)c.push(v.map((q,i)=>`${f2(q[0])} ${f2(q[1])} ${i?'l':'m'}`).join(' ')+' S');
       c.push(`0 G ${LINE_W} w `+pdfPolyPath(w.poly)+' S');}
     c.push(pg.artStroke?`0 G ${LINE_W} w 1 j 1 J `+svgPathToPdf(pg.art)+' S':'0 g '+svgPathToPdf(pg.art)+' f*');
+    islandPDF(pg,c);
     const drawn=lots.filter(l=>l.drawn);
     if(drawn.length){c.push(`0 G ${LINE_W} w 1 j 1 J`);for(const L of drawn)c.push(pdfPolyPath(L.poly)+' S');}
     for(const L of lots){
@@ -983,7 +1081,7 @@ function init(){
   window.addEventListener('beforeunload',e=>{if(fileBusy){e.preventDefault();e.returnValue='';}});
   $('#pageTabs').onclick=e=>{const b=e.target.closest('[data-page]');if(!b)return;goView(+b.dataset.page);};
   $('#modes').onclick=e=>{const b=e.target.closest('[data-mode]');if(b)setMode(b.dataset.mode);};
-  $('#undo').onclick=undo;$('#heatBtn').onclick=()=>setHeat(!heat);$('#heatBtn').classList.toggle('primary',heat);$('#redo').onclick=redo;
+  $('#undo').onclick=undo;$('#heatBtn').onclick=()=>setHeat(!heat);$('#listsBtn').onclick=()=>{listsOpen=!listsOpen;sel=null;selStreet=null;render();};$('#heatBtn').classList.toggle('primary',heat);$('#redo').onclick=redo;
   $('#zin').onclick=()=>zoom(0.8);$('#zout').onclick=()=>zoom(1.25);$('#zfit').onclick=fit;
   $('#exportPdf').onclick=()=>{$('#expMenu').classList.remove('open');exportPdf();};
   $('#bigItems').innerHTML=BIG_SIZES.map((z,i)=>`<button data-bigm="${i}">${esc(z.label)}</button>`).join('');
@@ -1013,8 +1111,9 @@ function init(){
     else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='p'){e.preventDefault();isBig()?exportBig(0):exportPdf();}
     else if(!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key==='1'||e.key==='2'||e.key==='3'||e.key==='`')){e.preventDefault();
       goView(e.key==='`'?(cur+1)%VIEWS:+e.key-1);}
+    else if(!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='l'){e.preventDefault();listsOpen=!listsOpen;sel=null;render();}
     else if(!typing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='h'){e.preventDefault();setHeat(!heat);}
-    else if(e.key==='Escape'){if(mode!=='select')setMode('select');else{sel=null;selStreet=null;render();}}
+    else if(e.key==='Escape'){if(mode!=='select'){placing=null;setMode('select');}else{sel=null;selStreet=null;render();}}
     else if(e.key==='Enter'&&mode==='draw'){finishDraw();}
     else if(e.key==='Backspace'&&mode==='draw'&&drawPts.length){drawPts.pop();render();}
   });
