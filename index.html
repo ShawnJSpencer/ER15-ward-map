@@ -379,7 +379,7 @@ function pageBody(pg,interactive,big=false){
 // ---------- heat map: colors homes by when the family moved in ----------
 let heat=false,heatScale='fit',heatStyle='fade';
 try{heat=localStorage.getItem('wm-heat')==='1';heatScale=localStorage.getItem('wm-heatScale')||'fit';heatStyle=localStorage.getItem('wm-heatStyle')||'fade';}catch(e){}
-const HEAT_LEGEND=[{x:745,y:40,w:560},{x:1490,y:2985}],HEAT_LEGEND_BIG={x:60,y:-300};
+const HEAT_LEGEND=[{x:2262,y:420,vertical:true},{x:1490,y:2985}],HEAT_LEGEND_BIG={x:60,y:-300};
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function parseAdded(s){const m=/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(s||'');return m?new Date(+m[1],m[2]?+m[2]-1:6,m[3]?+m[3]:m[2]?15:1):null;}
 function readDateInput(v){ // "3/2024", "03/2024", "Mar 2024", "March 2024", "2024-03", "2024" -> stored value; '' clears; null = can't read
@@ -457,7 +457,8 @@ function heatPDF(L,c){const P=heatParts(L);if(!P)return;const pp=pdfPolyPath(L.p
 }
 function lotHeat(L){if(L.status!=='ward')return null;let best=null;for(const h of realFams(L)){const a=ageDays(h);if(a!==null&&(best===null||a<best))best=a;}return best===null?null:heatRGB(heatT(best));}
 function lotTip(L){return realFams(L).map(h=>{const a=ageDays(h);return `${(h.first+' '+h.last).trim()} — ${a===null?'no move-in date yet':'moved in '+fmtAdded(h.added)+' ('+ageText(a)+')'}`;}).join('\n');}
-function heatLegend(x,y,legW){ // shapes shared by the screen and the PDF
+function heatLegend(x,y,legW,vertical){ // shapes shared by the screen and the PDF
+  if(vertical)return heatLegendV(x,y);
   const W=legW||800,bh=34,N=60,rects=[],texts=[];
   rects.push({x:x-18,y:y-18,w:W+36,h:200,fill:[1,1,1],stroke:true});
   texts.push({t:'Moved into the ward',x:x,y:y+24,size:28,b:true,i:false,anchor:'start'});
@@ -474,11 +475,27 @@ function heatLegend(x,y,legW){ // shapes shared by the screen and the PDF
   texts.push({t:'No move-in date yet',x:x+40,y:y+150,size:22,b:false,i:true,anchor:'start',color:'#555'});
   return {rects,texts};
 }
+function heatLegendV(x,y){ // tall version: newest at the top
+  const H=520,bw=44,N=60,rects=[],texts=[];
+  rects.push({x:x-18,y:y-18,w:300,h:H+250,fill:[1,1,1],stroke:true});
+  texts.push({t:'Moved into',x,y:y+24,size:28,b:true,i:false,anchor:'start'});texts.push({t:'the ward',x,y:y+56,size:28,b:true,i:false,anchor:'start'});
+  const top=y+80;for(let i=0;i<N;i++)rects.push({x,y:top+i*H/N,w:bw,h:H/N+0.6,fill:heatRGB(i/(N-1))});
+  rects.push({x,y:top,w:bw,h:H,fill:null,stroke:true});
+  let ticks;
+  if(heatScale==='fixed')ticks=[[0,'Now'],[0.25,'2½ yr'],[0.5,'5 yr'],[0.75,'7½ yr'],[1,'10 yr+']];
+  else{const r=heatCache||heatRange();
+    if(!r)ticks=[[0,'No dates yet']];
+    else{const lab=t=>{const d=new Date(Date.now()-(r.lo+t*(r.hi-r.lo))*864e5);return MON[d.getMonth()]+' '+d.getFullYear();};
+      ticks=(r.hi-r.lo>400?[0,0.25,0.5,0.75,1]:r.hi-r.lo>60?[0,0.5,1]:[0,1]).map(t=>[t,lab(t)]);}}
+  ticks.forEach(([t,l])=>{const ty=top+t*H;rects.push({x:x+bw,y:ty-1.5,w:12,h:3,fill:[0,0,0]});texts.push({t:l,x:x+bw+20,y:ty+8,size:23,b:false,i:false,anchor:'start'});});
+  rects.push({x,y:top+H+40,w:28,h:28,fill:[1,1,1],stroke:true});
+  texts.push({t:'No move-in',x:x+40,y:top+H+58,size:22,b:false,i:true,anchor:'start',color:'#555'});texts.push({t:'date yet',x:x+40,y:top+H+84,size:22,b:false,i:true,anchor:'start',color:'#555'});
+  return {rects,texts};}
 function legendPos(pg){let p=HEAT_LEGEND[data.pages.indexOf(pg)]||HEAT_LEGEND[0];const isl=pg.island;
-  if(isl&&isl.show&&data.pages.indexOf(pg)===0){const b=islandParts(isl).box;if(b.y0<p.y+190&&b.x1+30>p.x)p={...p,x:Math.round(b.x1+30)};}return p;}
-function legendSVG(p){const {rects,texts}=heatLegend(p.x,p.y,p.w);
+  if(false){const b=islandParts(isl).box;if(b.y0<p.y+190&&b.x1+30>p.x)p={...p,x:Math.round(b.x1+30)};}return p;}
+function legendSVG(p){const {rects,texts}=heatLegend(p.x,p.y,p.w,p.vertical);
   return `<g style="font-family:${FONT.replace(/"/g,"'")}">`+rects.map(r=>`<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="${r.fill?hex(r.fill):'none'}" ${r.stroke?'stroke="#000" stroke-width="3"':''}/>`).join('')+texts.map(t=>runSVG(t)).join('')+'</g>';}
-function legendPDF(p,c){const {rects,texts}=heatLegend(p.x,p.y,p.w);
+function legendPDF(p,c){const {rects,texts}=heatLegend(p.x,p.y,p.w,p.vertical);
   for(const r of rects){if(r.fill)c.push(`${r.fill.map(f2).join(' ')} rg ${f2(r.x)} ${f2(r.y)} ${f2(r.w)} ${f2(r.h)} re f`);if(r.stroke)c.push(`0 G 3 w ${f2(r.x)} ${f2(r.y)} ${f2(r.w)} ${f2(r.h)} re S`);}
   for(const t of texts)c.push(pdfText(t));}
 function setHeat(on){heat=on;try{localStorage.setItem('wm-heat',on?'1':'0');}catch(e){}$('#heatBtn').classList.toggle('primary',on);render();}
@@ -534,21 +551,9 @@ const salePos=(L,size)=>{const p=defaultSalePos(L,size);delete p.ov;return p;};
 
 // ---------- island: people who attend but live outside our boundaries (page 1, top left) ----------
 const ISLE={sand:'#f2e2b6',shore:'#b8925a',grass:'#d6e9b4',shallow:'#e4f1fb',ring:'#7fa8c9',pencil:'#4a4a4a',faint:'#9a9a9a'};
-function isleText(isl){ // lines inside the island
-  const lines=[{runs:[{t:isl.title||'Outside our boundaries',b:true,size:27}]}];
-  for(const p of isl.people||[]){const r=[];if(p.first)r.push({t:p.first,b:false,size:24});if(p.last)r.push({t:(p.first?' ':'')+p.last,b:true,size:24});if(r.length)lines.push({runs:r});}
-  if(lines.length===1)lines.push({runs:[{t:'(no names yet)',b:false,size:22,i:true,color:'#555'}]});
-  lines.forEach(l=>l.w=l.runs.reduce((t,r)=>t+textW(r.t,r.size,r.b),0));
-  return lines;}
-function isleGeom(isl){
-  const lines=isleText(isl),tw=Math.max(...lines.map(l=>l.w)),th=lines.length*31,palmW=165;
-  const rx=(palmW+tw)/2+48,ry=Math.max(th+30,235)/2+42;return {lines,tw,th,palmW,rx,ry};}
-function blob(cx,cy,rx,ry,grow,n=96){const pts=[];for(let i=0;i<n;i++){const t=i/n*2*Math.PI;
-  const w=1+0.055*Math.sin(3*t+0.7)+0.035*Math.sin(5*t+2.1)+0.02*Math.sin(9*t+0.3);pts.push([cx+(rx*w+grow)*Math.cos(t),cy+(ry*w+grow)*Math.sin(t)]);}
-  return [['M',...pts[0]],...pts.slice(1).map(p=>['L',...p]),['Z']];}
 function bez(p0,p1,p2,p3,t){const u=1-t;return [u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]];}
-function palmShapes(x,y){ // pencil sketch of a palm tree; (x,y) = where the trunk meets the sand
-  const P=(a,b)=>[x+a,y+b],sh=[],pen=(p,w=2.4)=>{sh.push({p,fill:null,stroke:ISLE.pencil,w});},ghost=p=>sh.push({p,fill:null,stroke:ISLE.faint,w:1.1});
+function palmShapes(x,y,k=1){ // pencil sketch of a palm tree; (x,y) = where the trunk meets the sand
+  const P=(a,b)=>[x+a*k,y+b*k],sh=[],pen=(p,w=2.4)=>{sh.push({p,fill:null,stroke:ISLE.pencil,w});},ghost=p=>sh.push({p,fill:null,stroke:ISLE.faint,w:1.1});
   const L0=P(-9,0),L1=P(-7,-55),L2=P(3,-115),L3=P(22,-168),R0=P(9,0),R1=P(11,-55),R2=P(19,-110),R3=P(34,-165);
   pen([['M',...L0],['C',...L1,...L2,...L3]]);pen([['M',...R0],['C',...R1,...R2,...R3]]);
   ghost([['M',L0[0]+1.5,L0[1]],['C',L1[0]+1.5,L1[1]+1,L2[0]+1.2,L2[1],L3[0]+1,L3[1]+1]]);
@@ -565,17 +570,49 @@ function palmShapes(x,y){ // pencil sketch of a palm tree; (x,y) = where the tru
   for(const [a,b,c2] of [[-26,0,-34],[-16,-2,-20],[16,-1,22],[26,1,36]])pen([['M',...P(a,b)],['C',...P(a-2,b-8),...P(c2,b-10),...P(c2+3,b-14)]],1.4);
   pen([['M',...P(-46,3)],['C',...P(-20,-2),...P(20,-2),...P(50,3)]],1.6);
   return sh;}
+const ISLE_BASE=[[95,92],[1175,92],[95,965]]; // sand outline corners (page 1), rounded into an island
+function isleRing(dx,dy,off){ // smooth wobbly outline, pushed out (or in) by off
+  const B=ISLE_BASE.map(([a,b])=>[a+dx,b+dy]);let pts=[];
+  for(let i=0;i<B.length;i++){const a=B[i],b=B[(i+1)%B.length],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/14);for(let k=0;k<n;k++)pts.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}
+  for(let it=0;it<5;it++){const q=[];for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];q.push([0.75*a[0]+0.25*b[0],0.75*a[1]+0.25*b[1]],[0.25*a[0]+0.75*b[0],0.25*a[1]+0.75*b[1]]);}pts=q;
+    if(pts.length>900){pts=pts.filter((_,i)=>i%2===0);}}
+  // round the corners a lot: average with neighbours
+  for(let it=0;it<30;it++){pts=pts.map((p,i)=>{const a=pts[(i-1+pts.length)%pts.length],c=pts[(i+1)%pts.length];return [(a[0]+2*p[0]+c[0])/4,(a[1]+2*p[1]+c[1])/4];});}
+  let area=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];area+=a[0]*b[1]-b[0]*a[1];}const sg=area>0?1:-1;
+  const n=pts.length,out=[];
+  for(let i=0;i<n;i++){const a=pts[(i-1+n)%n],c=pts[(i+1)%n],tx=c[0]-a[0],ty=c[1]-a[1],tl=Math.hypot(tx,ty)||1;const nx=sg*ty/tl,ny=-sg*tx/tl;
+    const t=i/n*2*Math.PI,w=off+9*Math.sin(7*t+0.4)+6*Math.sin(11*t+2)+4*Math.sin(19*t+1);out.push([pts[i][0]+nx*w,pts[i][1]+ny*w]);}
+  return [['M',...out[0]],...out.slice(1).map(p=>['L',...p]),['Z']];}
+function isleFlow(isl,dx,dy){ // title + names flowing in rows inside the triangle; shrinks if there are many
+  const hyp=y=>{const [B,C]=[ISLE_BASE[1],ISLE_BASE[2]];return B[0]+(y-dy-B[1])*(C[0]-B[0])/(C[1]-B[1])+dx;};
+  const people=(isl.people||[]).filter(p=>p.first||p.last);
+  for(let size=27;size>=16;size--){
+    const lh=size*1.45,gap=size*1.6,texts=[],title=isl.title||'Outside our boundaries';const tS=size+4;
+    let y=dy+175,ok=true;const left=yy=>dx+(yy<dy+380?300:420);
+    texts.push({t:title,x:left(y),y,size:tS,b:true,i:false,anchor:'start'});y+=tS*1.6;
+    if(!people.length)texts.push({t:'(no names yet)',x:left(y),y,size,b:false,i:true,anchor:'start',color:'#555'});
+    const W=p=>(p.first?textW(p.first,size,false):0)+(p.first&&p.last?textW(' ',size,false):0)+(p.last?textW(p.last,size,true):0);
+    const ws=people.map(W).sort((m,n)=>m-n),med=ws.length?ws[Math.floor(ws.length/2)]:0;let k=0;
+    while(k<people.length){
+      const avail=hyp(y-size)-45-left(y);if(y>dy+720||avail<W(people[k])){ok=false;break;}
+      const cols=Math.max(1,Math.min(3,Math.floor((avail+gap)/(med+gap)))),cell=(avail+gap)/cols;let c=0;
+      while(k<people.length&&c<cols){const p=people[k],need=Math.ceil((W(p)+gap)/cell-1e-9);if(c+need>cols)break;
+        const x=left(y)+c*cell,wf=p.first?textW(p.first,size,false):0,sp=p.first&&p.last?textW(' ',size,false):0;
+        if(p.first)texts.push({t:p.first,x,y,size,b:false,i:false,anchor:'start'});
+        if(p.last)texts.push({t:p.last,x:x+wf+sp,y,size,b:true,i:false,anchor:'start'});
+        c+=need;k++;}
+      y+=lh;}
+    if(ok)return texts;}
+  return [{t:'Too many names to fit — make the island text smaller',x:dx+300,y:dy+175,size:20,b:false,i:true,anchor:'start',color:'#555'}];}
 function islandParts(isl){
-  const g=isleGeom(isl),{x,y}=isl,sh=[];
-  sh.push({p:blob(x,y,g.rx,g.ry,66),fill:ISLE.shallow,stroke:ISLE.ring,w:1.6,dash:[10,8]});
-  sh.push({p:blob(x,y,g.rx,g.ry,44),fill:null,stroke:ISLE.ring,w:2});
-  sh.push({p:blob(x,y,g.rx,g.ry,22),fill:null,stroke:ISLE.ring,w:2.6});
-  sh.push({p:blob(x,y,g.rx,g.ry,0),fill:ISLE.sand,stroke:ISLE.shore,w:3.5});
-  sh.push({p:blob(x+6,y+4,g.rx-38,g.ry-34,0),fill:ISLE.grass,stroke:'#b9d394',w:1.5});
-  const left=x-(g.palmW+g.tw)/2,palm=palmShapes(left+62,y+g.ry*0.5);
-  const texts=[];let ty=y-g.th/2+24;const tx=left+g.palmW;
-  for(const l of g.lines){let cx=tx;for(const r of l.runs){texts.push({t:r.t,x:cx,y:ty,size:r.size,b:r.b,i:!!r.i,anchor:'start',color:r.color});cx+=textW(r.t,r.size,r.b);}ty+=31;}
-  return {sh,palm,texts,box:{x0:x-g.rx-66,y0:y-g.ry-66,x1:x+g.rx+66,y1:y+g.ry+66}};}
+  const dx=isl.x||0,dy=isl.y||0,sh=[];
+  sh.push({p:isleRing(dx,dy,66),fill:ISLE.shallow,stroke:ISLE.ring,w:1.6,dash:[10,8]});
+  sh.push({p:isleRing(dx,dy,44),fill:null,stroke:ISLE.ring,w:2});
+  sh.push({p:isleRing(dx,dy,22),fill:null,stroke:ISLE.ring,w:2.6});
+  sh.push({p:isleRing(dx,dy,0),fill:ISLE.sand,stroke:ISLE.shore,w:3.5});
+  sh.push({p:isleRing(dx,dy,-38),fill:ISLE.grass,stroke:'#b9d394',w:1.5});
+  const palm=palmShapes(dx+215,dy+700,1.25);
+  return {sh,palm,texts:isleFlow(isl,dx,dy),box:{x0:dx+20,y0:dy+20,x1:dx+1250,y1:dy+1040}};}
 function islandSVG(pg,interactive){const isl=pg.island;if(!isl||!isl.show)return '';const P=islandParts(isl);
   return `<g ${interactive?'class="drag" data-drag="island"':''} style="font-family:${FONT.replace(/"/g,"'")}">`+P.sh.map(shapeSVG).join('')+P.palm.map(shapeSVG).join('')+P.texts.map(t=>runSVG(t)).join('')+'</g>';}
 function islandPDF(pg,c){const isl=pg.island;if(!isl||!isl.show)return;const P=islandParts(isl);P.sh.forEach(s=>shapePDF(s,c));P.palm.forEach(s=>shapePDF(s,c));P.texts.forEach(t=>c.push(pdfText(t)));}
@@ -601,7 +638,7 @@ function renderLists(el){
     <div class="field"><label>Title on the island</label><input type="text" id="isleTitle" value="${esc(isl.title||'')}"></div>
     ${(isl.people||[]).map((p,k)=>row(p,k,'i')).join('')}
     <button class="btn" id="addIsle">+ Add to the island</button>
-    <p class="muted" style="margin-top:8px">The island grows to fit the names. Drag it on Page 1 to move it.</p>`:'<p class="muted">The island will appear after the map data loads.</p>'}`;
+    <p class="muted" style="margin-top:8px">The island fills the top-left corner of Page 1. Names flow across it in rows, and the text gets a little smaller if it fills up.</p>`:'<p class="muted">The island will appear after the map data loads.</p>'}`;
   const arr=k=>k==='w'?data.waiting:isl.people;
   el.querySelectorAll('input[data-l]').forEach(inp=>inp.onchange=()=>{const p=arr(inp.dataset.l)[+inp.dataset.k];change(()=>{p[inp.dataset.f]=inp.value.trim();},{panel:false,touchDate:false});});
   el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{const k=+b.dataset.k,a=b.dataset.act;
@@ -690,7 +727,7 @@ async function useHandle(h,{fresh=false}={}){
   }
   await idb('put',h);fileState='linked';fileUI();
 }
-const DATA_PATCHES = [{"id":"carson-way-sections","page":0,"lots":[{"id":"cw-nw","poly":[[3,1203],[112,1108],[603,663],[687,598],[771,547],[1647,96],[1746,43],[1811,20],[1812,3],[3,3]],"households":[],"status":"none","section":true},{"id":"cw-ne","poly":[[1822,3],[1828,122],[1859,214],[1864,217],[2229,137],[2239,133],[2546,62],[2546,3]],"households":[],"status":"none","section":true},{"id":"cw-west","poly":[[210,1714],[187,1718],[154,1732],[3,1732],[3,3209],[242,3207],[256,3197],[261,3185],[257,2948],[246,2860],[235,1980],[234,1731],[225,1720]],"households":[],"status":"none","section":true},{"id":"cw-inner","poly":[[1319,602],[1297,604],[881,820],[813,869],[404,1236],[371,1276],[349,1330],[345,1371],[346,1576],[352,1591],[363,1599],[542,1596],[544,1594],[544,1584],[517,1393],[626,1330],[779,1193],[868,1086],[1004,992],[1112,934],[1116,930],[1103,856],[1103,850],[1106,847],[1147,834],[1360,756],[1360,709],[1354,676],[1331,615]],"households":[],"status":"none","section":true}]},{"id":"carson-way-strip","page":0,"remove":["cw-nw"],"carry":{"from":"cw-nw","to":"cw-strip"},"lots":[{"id":"cw-strip","poly":[[1635,117],[1630,114],[777,554],[685,610],[613,666],[108,1124],[3,1216],[3,1612],[148,1612],[174,1602],[203,1602],[220,1596],[227,1590],[232,1583],[229,1354],[238,1298],[258,1245],[287,1194],[489,1006],[769,755],[842,708],[1635,302],[1638,299]],"households":[],"status":"none","section":true}]},{"id":"island-v1","page":0,"lots":[],"set":{"island":{"x":360,"y":250,"title":"Outside our boundaries","people":[],"show":true}}},{"id":"island-move-v2","page":0,"lots":[],"assign":{"island":{"x":360,"y":250}}}];
+const DATA_PATCHES = [{"id":"carson-way-sections","page":0,"lots":[{"id":"cw-nw","poly":[[3,1203],[112,1108],[603,663],[687,598],[771,547],[1647,96],[1746,43],[1811,20],[1812,3],[3,3]],"households":[],"status":"none","section":true},{"id":"cw-ne","poly":[[1822,3],[1828,122],[1859,214],[1864,217],[2229,137],[2239,133],[2546,62],[2546,3]],"households":[],"status":"none","section":true},{"id":"cw-west","poly":[[210,1714],[187,1718],[154,1732],[3,1732],[3,3209],[242,3207],[256,3197],[261,3185],[257,2948],[246,2860],[235,1980],[234,1731],[225,1720]],"households":[],"status":"none","section":true},{"id":"cw-inner","poly":[[1319,602],[1297,604],[881,820],[813,869],[404,1236],[371,1276],[349,1330],[345,1371],[346,1576],[352,1591],[363,1599],[542,1596],[544,1594],[544,1584],[517,1393],[626,1330],[779,1193],[868,1086],[1004,992],[1112,934],[1116,930],[1103,856],[1103,850],[1106,847],[1147,834],[1360,756],[1360,709],[1354,676],[1331,615]],"households":[],"status":"none","section":true}]},{"id":"carson-way-strip","page":0,"remove":["cw-nw"],"carry":{"from":"cw-nw","to":"cw-strip"},"lots":[{"id":"cw-strip","poly":[[1635,117],[1630,114],[777,554],[685,610],[613,666],[108,1124],[3,1216],[3,1612],[148,1612],[174,1602],[203,1602],[220,1596],[227,1590],[232,1583],[229,1354],[238,1298],[258,1245],[287,1194],[489,1006],[769,755],[842,708],[1635,302],[1638,299]],"households":[],"status":"none","section":true}]},{"id":"island-v1","page":0,"lots":[],"set":{"island":{"x":360,"y":250,"title":"Outside our boundaries","people":[],"show":true}}},{"id":"island-move-v2","page":0,"lots":[],"assign":{"island":{"x":360,"y":250}}},{"id":"island-corner-v3","page":0,"lots":[],"assign":{"island":{"x":0,"y":0}}}];
 function applyPatches(d){let changed=false;d.patches=d.patches||[];
   for(const P of DATA_PATCHES){if(d.patches.includes(P.id))continue;const pg=d.pages[P.page];if(!pg)continue;
     const from=P.carry&&pg.lots.find(l=>l.id===P.carry.from);
