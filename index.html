@@ -571,17 +571,24 @@ function palmShapes(x,y,k=1){ // pencil sketch of a palm tree; (x,y) = where the
   pen([['M',...P(-46,3)],['C',...P(-20,-2),...P(20,-2),...P(50,3)]],1.6);
   return sh;}
 const ISLE_BASE=[[95,92],[1175,92],[95,965]]; // sand outline corners (page 1), rounded into an island
-function isleRing(dx,dy,off){ // smooth wobbly outline, pushed out (or in) by off
-  const B=ISLE_BASE.map(([a,b])=>[a+dx,b+dy]);let pts=[];
-  for(let i=0;i<B.length;i++){const a=B[i],b=B[(i+1)%B.length],n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/14);for(let k=0;k<n;k++)pts.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}
-  for(let it=0;it<5;it++){const q=[];for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];q.push([0.75*a[0]+0.25*b[0],0.75*a[1]+0.25*b[1]],[0.25*a[0]+0.75*b[0],0.25*a[1]+0.75*b[1]]);}pts=q;
-    if(pts.length>900){pts=pts.filter((_,i)=>i%2===0);}}
-  // round the corners a lot: average with neighbours
-  for(let it=0;it<30;it++){pts=pts.map((p,i)=>{const a=pts[(i-1+pts.length)%pts.length],c=pts[(i+1)%pts.length];return [(a[0]+2*p[0]+c[0])/4,(a[1]+2*p[1]+c[1])/4];});}
+function isleRing(dx,dy,off){ // smooth wobbly outline with rounded corners, pushed out (or in) by off
+  const B=ISLE_BASE.map(([a,b])=>[a+dx,b+dy]),R=115,n=B.length;let pts=[];
+  for(let i=0;i<n;i++){ // straight edge, then a rounded corner (fillet) at each point
+    const P0=B[(i-1+n)%n],P1=B[i],P2=B[(i+1)%n];
+    const u=[P0[0]-P1[0],P0[1]-P1[1]],v=[P2[0]-P1[0],P2[1]-P1[1]],lu=Math.hypot(...u),lv=Math.hypot(...v);
+    const uu=[u[0]/lu,u[1]/lu],vv=[v[0]/lv,v[1]/lv],ang=Math.acos(Math.max(-1,Math.min(1,uu[0]*vv[0]+uu[1]*vv[1]))),d=R/Math.tan(ang/2);
+    const s0=[P1[0]+uu[0]*d,P1[1]+uu[1]*d],s1=[P1[0]+vv[0]*d,P1[1]+vv[1]*d],bis=[uu[0]+vv[0],uu[1]+vv[1]],bl=Math.hypot(...bis),h=R/Math.sin(ang/2);
+    const c=[P1[0]+bis[0]/bl*h,P1[1]+bis[1]/bl*h];let a0=Math.atan2(s0[1]-c[1],s0[0]-c[0]),a1=Math.atan2(s1[1]-c[1],s1[0]-c[0]);
+    let da=a1-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+    if(pts.length){const q=pts[pts.length-1],m=Math.ceil(Math.hypot(s0[0]-q[0],s0[1]-q[1])/10);for(let k=1;k<m;k++)pts.push([q[0]+(s0[0]-q[0])*k/m,q[1]+(s0[1]-q[1])*k/m]);}
+    const m=Math.max(6,Math.ceil(Math.abs(da)*R/10));for(let k=0;k<=m;k++){const t=a0+da*k/m;pts.push([c[0]+R*Math.cos(t),c[1]+R*Math.sin(t)]);}
+  }
+  {const q=pts[pts.length-1],s0=pts[0],m=Math.ceil(Math.hypot(s0[0]-q[0],s0[1]-q[1])/10);for(let k=1;k<m;k++)pts.push([q[0]+(s0[0]-q[0])*k/m,q[1]+(s0[1]-q[1])*k/m]);}
+  for(let it=0;it<3;it++){pts=pts.map((p,i)=>{const a=pts[(i-1+pts.length)%pts.length],c=pts[(i+1)%pts.length];return [(a[0]+2*p[0]+c[0])/4,(a[1]+2*p[1]+c[1])/4];});}
   let area=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];area+=a[0]*b[1]-b[0]*a[1];}const sg=area>0?1:-1;
-  const n=pts.length,out=[];
-  for(let i=0;i<n;i++){const a=pts[(i-1+n)%n],c=pts[(i+1)%n],tx=c[0]-a[0],ty=c[1]-a[1],tl=Math.hypot(tx,ty)||1;const nx=sg*ty/tl,ny=-sg*tx/tl;
-    const t=i/n*2*Math.PI,w=off+9*Math.sin(7*t+0.4)+6*Math.sin(11*t+2)+4*Math.sin(19*t+1);out.push([pts[i][0]+nx*w,pts[i][1]+ny*w]);}
+  const N=pts.length,out=[];
+  for(let i=0;i<N;i++){const a=pts[(i-1+N)%N],c=pts[(i+1)%N],tx=c[0]-a[0],ty=c[1]-a[1],tl=Math.hypot(tx,ty)||1;const nx=sg*ty/tl,ny=-sg*tx/tl;
+    const t=i/N*2*Math.PI,w=off+7*Math.sin(7*t+0.4)+4*Math.sin(11*t+2)+2.5*Math.sin(19*t+1);out.push([pts[i][0]+nx*w,pts[i][1]+ny*w]);}
   return [['M',...out[0]],...out.slice(1).map(p=>['L',...p]),['Z']];}
 function isleFlow(isl,dx,dy){ // title + names flowing in rows inside the triangle; shrinks if there are many
   const hyp=y=>{const [B,C]=[ISLE_BASE[1],ISLE_BASE[2]];return B[0]+(y-dy-B[1])*(C[0]-B[0])/(C[1]-B[1])+dx;};
